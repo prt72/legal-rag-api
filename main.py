@@ -47,13 +47,22 @@ rag_chain = create_retrieval_chain(
 
 @app.post("/chat")
 async def chat(request: QueryRequest):
-    # Run the RAG chain
     response = rag_chain.invoke({"input": request.question})
 
-    # Return the answer as JSON
+    # Extract the source filenames from the retrieved chunks
+    sources = []
+    for doc in response.get("context", []):
+        # Get the filename from the metadata
+        source = doc.metadata.get("source", "Unknown")
+        sources.append(source)
+
+    # Remove duplicates
+    unique_sources = list(set(sources))
+
     return {
         "question": request.question,
-        "answer": response["answer"]
+        "answer": response["answer"],
+        "sources": unique_sources  # <--- NOW YOU HAVE CITATIONS!
     }
 
 # 5. A simple health check endpoint

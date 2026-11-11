@@ -26,7 +26,9 @@ print(f"Loaded {len(documents)} legal contracts.")
 print("Splitting contracts into chunks...")
 text_splitter = RecursiveCharacterTextSplitter(
     chunk_size=1000,
-    chunk_overlap=200
+    chunk_overlap=200,
+    # This tells it to prioritize splitting at sentence ends!
+    separators=["\n\n", "\n", ". ", " ", ""]
 )
 chunks = text_splitter.split_documents(documents)
 print(f"Split into {len(chunks)} chunks.")
