@@ -19,7 +19,7 @@ loader = DirectoryLoader(
     loader_kwargs={"encoding": "utf-8"}  # <--- THIS IS THE MAGIC LINE
 )
 
-documents = loader.load()
+documents = loader.load()[:20]  # ONLY INGEST 20 CONTRACTS FOR RENDER
 print(f"Loaded {len(documents)} legal contracts.")
 
 # 2. Chunk the Documents
