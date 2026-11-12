@@ -7,18 +7,17 @@ from langchain_groq import ChatGroq
 from langchain.chains import create_retrieval_chain
 from langchain.chains.combine_documents import create_stuff_documents_chain
 from langchain_core.prompts import ChatPromptTemplate
+from typing import Optional  # NEW
 
-# 1. Setup the App
-app = FastAPI(title="Fintech RAG API")
-
-# 2. Define the input data format (Pydantic)
+app = FastAPI(title="Legal RAG API")
 
 
 class QueryRequest(BaseModel):
     question: str
+    # NEW: Allows filtering by specific contract
+    contract_filter: Optional[str] = None
 
 
-# 3. Load everything ONCE at startup so it's fast
 load_dotenv()
 embedding_model = HuggingFaceEmbeddings(model_name="all-MiniLM-L6-v2")
 vectorstore = Chroma(persist_directory="./chroma_db",
@@ -39,33 +38,48 @@ prompt = ChatPromptTemplate.from_messages([
 ])
 
 question_answer_chain = create_stuff_documents_chain(llm, prompt)
-rag_chain = create_retrieval_chain(
-    vectorstore.as_retriever(), question_answer_chain)
-
-# 4. Create the API Endpoint
 
 
 @app.post("/chat")
 async def chat(request: QueryRequest):
+    # 1. Setup search kwargs based on filter
+    search_kwargs = {"k": 4}
+    if request.contract_filter:
+        # ChromaDB metadata filter
+        search_kwargs["filter"] = {"source": request.contract_filter}
+
+    # 2. Create a custom retriever
+    retriever = vectorstore.as_retriever(search_kwargs=search_kwargs)
+
+    # 3. Build the chain dynamically
+    rag_chain = create_retrieval_chain(retriever, question_answer_chain)
     response = rag_chain.invoke({"input": request.question})
 
-    # Extract the source filenames from the retrieved chunks
+    # 4. Extract passages and filenames
     sources = []
     for doc in response.get("context", []):
-        # Get the filename from the metadata
-        source = doc.metadata.get("source", "Unknown")
-        sources.append(source)
+        source_path = doc.metadata.get("source", "Unknown")
+        filename = source_path.replace('\\', '/').split('/')[-1]
 
-    # Remove duplicates
-    unique_sources = list(set(sources))
+        # NEW: Return the actual text passage!
+        sources.append({
+            "contract_name": filename,
+            "passage_text": doc.page_content
+        })
+
+    # Remove duplicates based on the passage text
+    unique_sources = []
+    seen = set()
+    for source in sources:
+        if source["passage_text"] not in seen:
+            unique_sources.append(source)
+            seen.add(source["passage_text"])
 
     return {
         "question": request.question,
         "answer": response["answer"],
-        "sources": unique_sources  # <--- NOW YOU HAVE CITATIONS!
+        "citations": unique_sources  # Now returns both filename and text
     }
-
-# 5. A simple health check endpoint
 
 
 @app.get("/")
